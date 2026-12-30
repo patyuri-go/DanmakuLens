@@ -1,5 +1,9 @@
 requests>=2.32
 beautifulsoup4>=4.12
 
+# 词云模块
+jieba>=0.42.1
+pyecharts>=2.1
+
 # 测试
 pytest>=8
