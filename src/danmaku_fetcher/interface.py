@@ -1,17 +1,13 @@
-"""抓取模块的对外接口（接口定稿；抓取实现尚未编写）。
+"""抓取模块的对外接口：弹幕抓取器协议。
 
-本模块只定义"输入什么、输出什么、失败时抛什么"以及具体实现类的构造签名，
-不包含任何抓取逻辑。
+具体实现见 :mod:`danmaku_fetcher.fetcher`。
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol
+from typing import Protocol
 
 from .models import VideoDanmaku
-
-if TYPE_CHECKING:
-    import requests
 
 
 class DanmakuFetcher(Protocol):
@@ -41,38 +37,4 @@ class DanmakuFetcher(Protocol):
         ...
 
 
-class BilibiliDanmakuFetcher:
-    """B 站弹幕抓取器的实现类（接口已定，实现待编写）。
-
-    构建方在构造时一次性注入网络依赖与策略；``fetch`` 只管输入 BV 号和分 P 序号。
-
-    Args:
-        session: 构建方注入的 ``requests.Session``（可预置 Cookie、代理、UA 等）；
-            不传则由实现内部自建 Session 并使用内置浏览器 UA。
-        timeout: 单次 HTTP 请求超时秒数。
-        max_retries: 可重试失败（如网络错误、限流）的最大重试次数。
-    """
-
-    def __init__(
-        self,
-        *,
-        session: requests.Session | None = None,
-        timeout: float = 10.0,
-        max_retries: int = 2,
-    ) -> None:
-        raise NotImplementedError("抓取实现尚未编写")
-
-    def fetch(self, bvid: str, page: int = 1) -> VideoDanmaku:
-        """抓取并整理 ``bvid`` 第 ``page`` P 的弹幕数据。"""
-        raise NotImplementedError("抓取实现尚未编写")
-
-
-def fetch_video_danmaku(bvid: str, *, page: int = 1) -> VideoDanmaku:
-    """模块级便捷入口：使用默认配置抓取 ``bvid`` 第 ``page`` P 的弹幕数据。
-
-    等价于用默认参数构造 :class:`BilibiliDanmakuFetcher` 后调用 ``fetch(bvid, page)``。
-    """
-    raise NotImplementedError("抓取实现尚未编写")
-
-
-__all__ = ["BilibiliDanmakuFetcher", "DanmakuFetcher", "fetch_video_danmaku"]
+__all__ = ["DanmakuFetcher"]

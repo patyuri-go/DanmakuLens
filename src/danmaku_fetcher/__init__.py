@@ -1,7 +1,4 @@
-"""B 站视频弹幕抓取模块（danmaku_fetcher）：按 BV 号抓取并整理弹幕。
-
-当前阶段：接口已定稿，抓取实现尚未编写。
-"""
+"""B 站视频弹幕抓取模块（danmaku_fetcher）：按 BV 号抓取并整理弹幕。"""
 
 from .errors import (
     DanmakuLensError,
@@ -11,7 +8,8 @@ from .errors import (
     RateLimitedError,
     VideoNotFoundError,
 )
-from .interface import BilibiliDanmakuFetcher, DanmakuFetcher, fetch_video_danmaku
+from .fetcher import BilibiliDanmakuFetcher, fetch_video_danmaku
+from .interface import DanmakuFetcher
 from .models import Danmaku, PageDanmaku, VideoDanmaku
 
 __all__ = [

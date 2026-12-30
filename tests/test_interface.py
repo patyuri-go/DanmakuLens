@@ -106,10 +106,3 @@ def test_entry_signatures() -> None:
     assert list(func_params) == ["bvid", "page"]
     assert func_params["page"].kind is inspect.Parameter.KEYWORD_ONLY
     assert func_params["page"].default == 1
-
-
-def test_implementation_is_not_written_yet() -> None:
-    with pytest.raises(NotImplementedError):
-        BilibiliDanmakuFetcher()
-    with pytest.raises(NotImplementedError):
-        fetch_video_danmaku("BV1GJ411x7h7")
