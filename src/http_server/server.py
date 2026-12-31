@@ -9,11 +9,18 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+import requests
+
 from chart_renderer import PyechartsWordCloudGenerator
 from chart_renderer._assets import ECHARTS_JS_PATH, WORDCLOUD_JS_PATH
-from danmaku_fetcher import fetch_video_danmaku
+from danmaku_fetcher import (
+    BilibiliDanmakuFetcher,
+    FetchOptions,
+    RepeatFetchError,
+    VideoDanmaku,
+)
 
-from .tasks import TaskConflictError, TaskManager, TaskRunner
+from .tasks import TaskConflictError, TaskDone, TaskManager, TaskProgress, TaskRunner
 
 _INDEX_FILE = Path(__file__).resolve().with_name("index.html")
 
@@ -31,16 +38,99 @@ _START_PATH = "/api/task/start"
 _STATUS_PATH = "/api/task/status"
 
 
-def _default_runner() -> TaskRunner:
+def _default_runner(session: requests.Session | None = None) -> TaskRunner:
     generator = PyechartsWordCloudGenerator()
 
-    def run(bvid: str) -> str:
-        video = fetch_video_danmaku(bvid)
-        texts = [danmaku.text for danmaku in video.page.danmaku]
-        return generator.generate(texts, title=video.title)
+    def run(
+        bvid: str,
+        max_items: int,
+        on_scanned: TaskProgress,
+        on_done: TaskDone,
+    ) -> None:
+        fetcher = BilibiliDanmakuFetcher(session=session)
+        options = FetchOptions(max_items=None if max_items == 0 else max_items)
+        collected: list[str] = []
+        video_title: list[str] = []
+        scanned = 0
+        finished = False
+        closed = False
+
+        def close_fetcher() -> None:
+            nonlocal closed
+            if closed:
+                return
+            closed = True
+            try:
+                fetcher.close()
+            except Exception:
+                pass
+
+        def finish(html: str | None, error: BaseException | None) -> None:
+            nonlocal finished
+            if finished:
+                return
+            finished = True
+            close_fetcher()
+            on_done(html, error)
+
+        def generate() -> str:
+            title = video_title[0] if video_title else "视频弹幕词云"
+            return generator.generate(collected, title=title)
+
+        def handle_fetch(
+            video: VideoDanmaku | None,
+            error: Exception | None,
+        ) -> None:
+            nonlocal scanned
+            if finished:
+                return
+            if error is not None:
+                if isinstance(error, RepeatFetchError) and collected:
+                    try:
+                        html = generate()
+                    except Exception as exc:  # noqa: BLE001
+                        finish(None, exc)
+                    else:
+                        finish(html, None)
+                else:
+                    partial_html: str | None = None
+                    if collected:
+                        try:
+                            partial_html = generate()
+                        except Exception:
+                            partial_html = None
+                    finish(partial_html, error)
+                return
+            if video is None:
+                try:
+                    html = generate()
+                except Exception as exc:  # noqa: BLE001
+                    finish(None, exc)
+                else:
+                    finish(html, None)
+                return
+            if not video_title:
+                video_title.append(video.title)
+            texts = [danmaku.text for danmaku in video.page.danmaku]
+            if texts:
+                collected.extend(texts)
+                scanned += len(texts)
+                on_scanned(scanned)
+            if max_items > 0 and scanned >= max_items:
+                try:
+                    html = generate()
+                except Exception as exc:  # noqa: BLE001
+                    finish(None, exc)
+                else:
+                    finish(html, None)
+
+        try:
+            fetcher.fetch(bvid, options, callback=handle_fetch)
+        except BaseException:
+            close_fetcher()
+            raise
 
     return run
-
 
 class _HttpServer(ThreadingHTTPServer):
     daemon_threads = True
@@ -198,8 +288,19 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 HTTPStatus.BAD_REQUEST, "bvid 必须是非空字符串"
             )
             return
+        max_items = payload.get("max_items")
+        if (
+            isinstance(max_items, bool)
+            or not isinstance(max_items, int)
+            or max_items < 0
+        ):
+            self._send_error_json(
+                HTTPStatus.BAD_REQUEST,
+                "max_items 必须是非负整数（0 表示不限制）",
+            )
+            return
         try:
-            snapshot = self.server.task_manager.start(bvid)
+            snapshot = self.server.task_manager.start(bvid, max_items)
         except TaskConflictError as exc:
             self._send_error_json(HTTPStatus.CONFLICT, str(exc))
             return
@@ -236,6 +337,7 @@ def create_server(
     port: int,
     *,
     runner: TaskRunner | None = None,
+    session: requests.Session | None = None,
 ) -> ThreadingHTTPServer:
     """创建（绑定但未启动）HTTP 服务实例；port=0 可用于测试临时端口。"""
     if not isinstance(host, str) or not host.strip():
@@ -247,7 +349,7 @@ def create_server(
     ):
         raise ValueError("port 必须是 0-65535 的整数")
 
-    task_runner = _default_runner() if runner is None else runner
+    task_runner = _default_runner(session) if runner is None else runner
     task_manager = TaskManager(task_runner)
     return _HttpServer((host, port), _RequestHandler, task_manager)
 
@@ -257,9 +359,10 @@ def run_server(
     port: int,
     *,
     runner: TaskRunner | None = None,
+    session: requests.Session | None = None,
 ) -> None:
     """创建并阻塞运行 HTTP 服务，Ctrl+C 时干净关闭。"""
-    server = create_server(host, port, runner=runner)
+    server = create_server(host, port, runner=runner, session=session)
     bound_host, bound_port = server.server_address[:2]
     print(f"HTTP 服务已启动: http://{bound_host}:{bound_port}", flush=True)
     try:

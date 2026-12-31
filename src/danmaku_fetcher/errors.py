@@ -36,6 +36,11 @@ class RateLimitedError(FetchError):
         super().__init__(message)
         self.retry_after = retry_after
 
+
+class RepeatFetchError(FetchError):
+    """连续批次新增弹幕过少，判定为重复爬取。"""
+
+
 #其他模块使用 from 模块名 import * 时 这些名称可以被导入
 __all__ = [
     "DanmakuLensError",
@@ -43,5 +48,6 @@ __all__ = [
     "InvalidBvidError",
     "ParseError",
     "RateLimitedError",
+    "RepeatFetchError",
     "VideoNotFoundError",
 ]

@@ -30,18 +30,37 @@
 
         #task-form {
             display: flex;
+            flex-wrap: wrap;
+            align-items: center;
             gap: 12px;
             margin-bottom: 16px;
         }
 
-        #bvid-input {
-            flex: 1;
-            min-width: 0;
+        #bvid-input,
+        #max-items-input {
             padding: 10px 14px;
             font-size: 16px;
             border: 1px solid #cbd2d9;
             border-radius: 6px;
             background: #ffffff;
+        }
+
+        #bvid-input {
+            flex: 1;
+            min-width: 220px;
+        }
+
+        .max-items-field {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 14px;
+            color: #52606d;
+            white-space: nowrap;
+        }
+
+        #max-items-input {
+            width: 110px;
         }
 
         #start-button {
@@ -59,6 +78,7 @@
         }
 
         #bvid-input:disabled,
+        #max-items-input:disabled,
         #start-button:disabled {
             opacity: 0.6;
             cursor: not-allowed;
@@ -103,6 +123,18 @@
                 autocomplete="off"
                 required
             >
+            <label class="max-items-field" for="max-items-input">
+                抓取弹幕数（0 表示不限制）
+                <input
+                    id="max-items-input"
+                    name="max_items"
+                    type="number"
+                    min="0"
+                    step="1"
+                    value="0"
+                    required
+                >
+            </label>
             <button id="start-button" type="submit">开始</button>
         </form>
         <p id="status" role="status"></p>
@@ -112,6 +144,7 @@
         (function () {
             var form = document.getElementById("task-form");
             var input = document.getElementById("bvid-input");
+            var maxItemsInput = document.getElementById("max-items-input");
             var button = document.getElementById("start-button");
             var statusEl = document.getElementById("status");
             var frame = document.getElementById("result-frame");
@@ -119,12 +152,21 @@
 
             function setBusy(busy) {
                 input.disabled = busy;
+                maxItemsInput.disabled = busy;
                 button.disabled = busy;
             }
 
             function showStatus(text, isError) {
                 statusEl.textContent = text;
                 statusEl.classList.toggle("error", Boolean(isError));
+            }
+
+            function formatProgress(task) {
+                var scanned = task.scanned_count;
+                if (task.max_items > 0) {
+                    return "处理中… 已扫描 " + scanned + " / " + task.max_items + " 条弹幕";
+                }
+                return "处理中… 已扫描 " + scanned + " 条弹幕";
             }
 
             function clearResult() {
@@ -170,8 +212,15 @@
                         return;
                     }
                     if (task.status === "failed") {
-                        throw new Error(task.error || "任务失败");
+                        if (typeof task.html === "string" && task.html) {
+                            frame.srcdoc = task.html;
+                            frame.hidden = false;
+                        }
+                        showStatus(task.error || "任务失败", true);
+                        setBusy(false);
+                        return;
                     }
+                    showStatus(formatProgress(task), false);
                     await sleep(POLL_INTERVAL_MS);
                 }
             }
@@ -179,11 +228,13 @@
             form.addEventListener("submit", async function (event) {
                 event.preventDefault();
                 var bvid = input.value;
+                var maxItems = Number(maxItemsInput.value);
                 clearResult();
                 showStatus("处理中…", false);
                 setBusy(true);
                 try {
-                    var task = await postJson("/api/task/start", {bvid: bvid});
+                    var task = await postJson("/api/task/start", {bvid: bvid, max_items: maxItems});
+                    showStatus(formatProgress(task), false);
                     await pollStatus(task.id);
                 } catch (error) {
                     clearResult();

@@ -6,11 +6,13 @@ from .errors import (
     InvalidBvidError,
     ParseError,
     RateLimitedError,
+    RepeatFetchError,
     VideoNotFoundError,
 )
-from .fetcher import BilibiliDanmakuFetcher, fetch_video_danmaku
+from .fetcher import BilibiliDanmakuFetcher
 from .interface import DanmakuFetcher
 from .models import Danmaku, PageDanmaku, VideoDanmaku
+from .options import FetchOptions
 
 __all__ = [
     "BilibiliDanmakuFetcher",
@@ -18,11 +20,12 @@ __all__ = [
     "DanmakuFetcher",
     "DanmakuLensError",
     "FetchError",
+    "FetchOptions",
     "InvalidBvidError",
     "PageDanmaku",
     "ParseError",
     "RateLimitedError",
+    "RepeatFetchError",
     "VideoDanmaku",
     "VideoNotFoundError",
-    "fetch_video_danmaku",
 ]

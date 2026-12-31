@@ -56,17 +56,21 @@ def _wait_task(base_url: str, task_id: str, timeout: float = 90.0) -> dict:
 def test_real_fetch_and_wordcloud_task_online(real_server_url: str) -> None:
     response = requests.post(
         f"{real_server_url}/api/task/start",
-        json={"bvid": SINGLE_PAGE_BV},
+        json={"bvid": SINGLE_PAGE_BV, "max_items": 100},
         timeout=15,
     )
     assert response.status_code == 202
     snapshot = response.json()
     assert snapshot["bvid"] == SINGLE_PAGE_BV
+    assert snapshot["max_items"] == 100
     assert snapshot["status"] == "running"
+    assert snapshot["scanned_count"] == 0
 
     task = _wait_task(real_server_url, snapshot["id"])
     assert task["status"] == "succeeded", task.get("error")
     assert task["error"] is None
+    assert task["max_items"] == 100
+    assert task["scanned_count"] == 100
     html = task["html"]
     assert isinstance(html, str)
     assert html.startswith("<!DOCTYPE html>")
@@ -99,11 +103,15 @@ def test_real_fetch_and_wordcloud_task_online(real_server_url: str) -> None:
 def test_real_invalid_bvid_task_fails_online(real_server_url: str) -> None:
     response = requests.post(
         f"{real_server_url}/api/task/start",
-        json={"bvid": "not-a-valid-bvid"},
+        json={"bvid": "not-a-valid-bvid", "max_items": 0},
         timeout=15,
     )
     assert response.status_code == 202
-    task = _wait_task(real_server_url, response.json()["id"])
+    initial = response.json()
+    assert initial["max_items"] == 0
+    assert initial["scanned_count"] == 0
+    task = _wait_task(real_server_url, initial["id"])
     assert task["status"] == "failed"
+    assert task["scanned_count"] == 0
     assert task["html"] is None
     assert isinstance(task["error"], str) and task["error"]

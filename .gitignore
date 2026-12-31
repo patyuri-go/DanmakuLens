@@ -9,4 +9,6 @@ venv/
 .ruff_cache/
 build/
 dist/
+config.json
+cookie.txt
 .env
