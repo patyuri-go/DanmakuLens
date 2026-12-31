@@ -989,6 +989,8 @@ def test_config_without_cookie_uses_anonymous_session(
         ["fetch", "--bv"],
         ["fetch", "--bv", "BV1GJ411x7h7", "--max", "-1"],
         ["fetch", "--bv", "BV1GJ411x7h7", "--config", "missing.json"],
+        ["render"],
+        ["render", "--csv", "missing.csv"],
     ],
 )
 def test_main_rejects_invalid_arguments(

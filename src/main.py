@@ -11,6 +11,7 @@ from typing import Sequence
 import requests
 
 from cli.fetch import fetch as fetch_command
+from cli.render import render as render_command
 from http_server import run_server
 
 _DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[1] / "config.json"
@@ -166,6 +167,18 @@ def _build_parser() -> argparse.ArgumentParser:
         default=Path("."),
         help="CSV 输出目录（默认当前目录）",
     )
+
+    render_parser = subparsers.add_parser(
+        "render", help="从 CSV 生成情感饼图和词云 HTML"
+    )
+    render_parser.add_argument("--csv", required=True, type=Path, help="输入 CSV 文件")
+    render_parser.add_argument(
+        "--out",
+        dest="out_dir",
+        type=Path,
+        default=Path("."),
+        help="HTML 输出目录（默认当前目录）",
+    )
     return parser
 
 
@@ -212,11 +225,22 @@ def _run_fetch(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_render(args: argparse.Namespace) -> int:
+    try:
+        paths = render_command(args.csv, out_dir=args.out_dir)
+    except Exception as exc:  # noqa: BLE001 - CLI 需要把错误转成退出码
+        print(f"错误: {exc}", file=sys.stderr)
+        return 1
+    for path in paths:
+        print(f"已保存到 {path}")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """程序入口，返回进程退出码。"""
     args = list(sys.argv[1:] if argv is None else argv)
     if not args:
-        print("错误: 必须指定子命令 web 或 fetch", file=sys.stderr)
+        print("错误: 必须指定子命令 web、fetch 或 render", file=sys.stderr)
         return 1
 
     parser = _build_parser()
@@ -232,6 +256,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_web(parsed)
     if parsed.command == "fetch":
         return _run_fetch(parsed)
+    if parsed.command == "render":
+        return _run_render(parsed)
     return 1
 
 
