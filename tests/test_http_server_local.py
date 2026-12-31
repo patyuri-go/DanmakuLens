@@ -852,7 +852,7 @@ def test_default_config_injects_server_address(
     monkeypatch.setattr(main_module, "run_server", fake_run_server)
     monkeypatch.chdir(tmp_path)
 
-    assert main_module.main([]) == 0
+    assert main_module.main(["web"]) == 0
     assert calls == [("127.0.0.1", 8000)]
     assert sessions == [None]
 
@@ -872,7 +872,7 @@ def test_custom_config_relative_path_is_resolved_from_cwd(
     )
     monkeypatch.chdir(tmp_path)
 
-    assert main_module.main(["custom.json"]) == 0
+    assert main_module.main(["web", "--config", "custom.json"]) == 0
     assert calls == [("0.0.0.0", 9001)]
     assert capsys.readouterr().err == ""
 
@@ -903,7 +903,7 @@ def test_config_bilibili_crawler_builds_login_session(
         captured["cookies"] = session.cookies.get_dict() if session is not None else None
 
     monkeypatch.setattr(main_module, "run_server", fake_run_server)
-    assert main_module.main([str(config)]) == 0
+    assert main_module.main(["web", "--config", str(config)]) == 0
     assert captured["host"] == "127.0.0.1"
     assert captured["port"] == 8000
     assert captured["session"] is not None
@@ -941,7 +941,7 @@ def test_config_cookie_file_is_loaded_relative_to_config(
         captured["cookies"] = session.cookies.get_dict() if session is not None else None
 
     monkeypatch.setattr(main_module, "run_server", fake_run_server)
-    assert main_module.main([str(config)]) == 0
+    assert main_module.main(["web", "--config", str(config)]) == 0
     assert captured["session"] is not None
     assert captured["cookies"] == {
         "SESSDATA": "abc",
@@ -971,17 +971,24 @@ def test_config_without_cookie_uses_anonymous_session(
         captured["session"] = session
 
     monkeypatch.setattr(main_module, "run_server", fake_run_server)
-    assert main_module.main([str(config)]) == 0
+    assert main_module.main(["web", "--config", str(config)]) == 0
     assert captured["session"] is None
 
 
 @pytest.mark.parametrize(
     "argv",
     [
+        [],
         ["--host"],
         ["--host", "127.0.0.1"],
         ["-c", "config.json"],
         ["a.json", "b.json"],
+        ["unknown"],
+        ["web", "--unknown"],
+        ["fetch"],
+        ["fetch", "--bv"],
+        ["fetch", "--bv", "BV1GJ411x7h7", "--max", "-1"],
+        ["fetch", "--bv", "BV1GJ411x7h7", "--config", "missing.json"],
     ],
 )
 def test_main_rejects_invalid_arguments(
@@ -1048,7 +1055,7 @@ def test_main_rejects_invalid_config(
 
     monkeypatch.setattr(main_module, "run_server", fail_run_server)
 
-    assert main_module.main([str(config)]) == 1
+    assert main_module.main(["web", "--config", str(config)]) == 1
     stderr = capsys.readouterr().err
     assert "错误:" in stderr
 
@@ -1067,7 +1074,7 @@ def test_main_handles_run_server_failures(
         raise OSError("端口被占用")
 
     monkeypatch.setattr(main_module, "run_server", raise_oserror)
-    assert main_module.main([str(config)]) == 1
+    assert main_module.main(["web", "--config", str(config)]) == 1
     stderr = capsys.readouterr().err
     assert "错误:" in stderr
     assert "端口被占用" in stderr
@@ -1076,5 +1083,5 @@ def test_main_handles_run_server_failures(
         raise KeyboardInterrupt
 
     monkeypatch.setattr(main_module, "run_server", raise_interrupt)
-    assert main_module.main([str(config)]) == 0
+    assert main_module.main(["web", "--config", str(config)]) == 0
     assert capsys.readouterr().err == ""

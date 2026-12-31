@@ -1,7 +1,8 @@
-"""HTTP 服务唯一启动入口：读取并校验 config.json，然后注入 http_server。"""
+"""HTTP 服务与命令行入口：读取并校验 config.json，分派 web / fetch 子命令。"""
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -9,24 +10,13 @@ from typing import Sequence
 
 import requests
 
+from cli.fetch import fetch as fetch_command
 from http_server import run_server
 
 _DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[1] / "config.json"
 _REQUIRED_KEYS = {"host", "port"}
 _OPTIONAL_KEYS = {"bilibili_crawler"}
 _CRAWLER_KEYS = {"cookie", "cookie_file"}
-
-
-def resolve_config_path(argv: Sequence[str]) -> Path:
-    """解析唯一可选命令行参数：配置文件路径（默认仓库根 config.json）。"""
-    if len(argv) > 1:
-        raise ValueError("只接受一个可选参数：配置文件路径")
-    if not argv:
-        return _DEFAULT_CONFIG_PATH
-    raw = argv[0]
-    if raw.startswith("-"):
-        raise ValueError(f"未知选项: {raw}")
-    return Path(raw).expanduser()
 
 
 def _parse_cookie_header(raw: str) -> dict[str, str]:
@@ -123,12 +113,65 @@ def build_crawler_session(cookie: dict[str, str] | None) -> requests.Session | N
     return session
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """程序入口，返回进程退出码。"""
-    args = list(sys.argv[1:] if argv is None else argv)
+class _ArgumentParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        raise ValueError(message)
+
+
+def _parse_max_items(raw: str) -> int:
     try:
-        config_path = resolve_config_path(args)
-        host, port, cookie = load_config(config_path)
+        value = int(raw)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("max_items 必须是非负整数") from exc
+    if value < 0:
+        raise argparse.ArgumentTypeError("max_items 必须是非负整数")
+    return value
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = _ArgumentParser(prog="main.py")
+    subparsers = parser.add_subparsers(
+        dest="command",
+        required=True,
+        parser_class=_ArgumentParser,
+    )
+
+    web_parser = subparsers.add_parser("web", help="启动 HTTP Web 服务")
+    web_parser.add_argument(
+        "--config",
+        type=Path,
+        default=_DEFAULT_CONFIG_PATH,
+        help="配置文件路径（默认仓库根 config.json）",
+    )
+
+    fetch_parser = subparsers.add_parser("fetch", help="抓取弹幕并生成 CSV")
+    fetch_parser.add_argument(
+        "--config",
+        type=Path,
+        default=_DEFAULT_CONFIG_PATH,
+        help="配置文件路径（默认仓库根 config.json）",
+    )
+    fetch_parser.add_argument("--bv", required=True, help="视频 BV 号")
+    fetch_parser.add_argument(
+        "--max",
+        dest="max_items",
+        type=_parse_max_items,
+        default=0,
+        help="最多抓取的弹幕条数（0 表示不限制）",
+    )
+    fetch_parser.add_argument(
+        "--out",
+        dest="out_dir",
+        type=Path,
+        default=Path("."),
+        help="CSV 输出目录（默认当前目录）",
+    )
+    return parser
+
+
+def _run_web(args: argparse.Namespace) -> int:
+    try:
+        host, port, cookie = load_config(args.config)
     except ValueError as exc:
         print(f"错误: {exc}", file=sys.stderr)
         return 1
@@ -145,6 +188,51 @@ def main(argv: Sequence[str] | None = None) -> int:
         if session is not None:
             session.close()
     return 0
+
+
+def _run_fetch(args: argparse.Namespace) -> int:
+    session = None
+    try:
+        _, _, cookie = load_config(args.config)
+        session = build_crawler_session(cookie)
+        output_path = fetch_command(
+            args.bv,
+            max_items=args.max_items,
+            out_dir=args.out_dir,
+            session=session,
+        )
+    except Exception as exc:  # noqa: BLE001 - CLI 需要把错误转成退出码
+        print(f"错误: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        if session is not None:
+            session.close()
+
+    print(f"已保存弹幕到 {output_path}")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """程序入口，返回进程退出码。"""
+    args = list(sys.argv[1:] if argv is None else argv)
+    if not args:
+        print("错误: 必须指定子命令 web 或 fetch", file=sys.stderr)
+        return 1
+
+    parser = _build_parser()
+    try:
+        parsed = parser.parse_args(args)
+    except SystemExit as exc:
+        return int(exc.code) if isinstance(exc.code, int) else 1
+    except ValueError as exc:
+        print(f"错误: {exc}", file=sys.stderr)
+        return 1
+
+    if parsed.command == "web":
+        return _run_web(parsed)
+    if parsed.command == "fetch":
+        return _run_fetch(parsed)
+    return 1
 
 
 if __name__ == "__main__":
