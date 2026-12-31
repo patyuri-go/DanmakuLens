@@ -1,6 +1,6 @@
-"""词云模块的对外接口：词云生成器协议。
+"""图表模块的对外接口：词云与情感分析生成器协议。
 
-具体实现见 :mod:`chart_renderer.wordcloud`。
+具体实现见 :mod:`chart_renderer.wordcloud` 和 :mod:`chart_renderer.sentiment`。
 """
 
 from __future__ import annotations
@@ -38,3 +38,17 @@ class WordCloudGenerator(Protocol):
 
 
 __all__ = ["WordCloudGenerator"]
+
+
+class SentimentAnalyzer(Protocol):
+    """情感分析生成器接口：输入文本集合，输出情感饼图 HTML 子页面。"""
+
+    def generate(
+        self,
+        texts: Iterable[str],
+        *,
+        title: str = "弹幕情感分析",
+    ) -> str: ...
+
+
+__all__.append("SentimentAnalyzer")

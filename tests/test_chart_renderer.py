@@ -13,8 +13,11 @@ import chart_renderer
 from chart_renderer import (
     DEFAULT_STOPWORDS_PATH,
     PyechartsWordCloudGenerator,
+    SentimentAnalyzer,
+    SentimentPieChartRenderer,
     WordCloudGenerator,
 )
+import chart_renderer.sentiment as sentiment_module
 from chart_renderer._assets import (
     ECHARTS_JS_PATH,
     ECHARTS_JS_URL,
@@ -50,6 +53,8 @@ def test_public_exports_and_signatures() -> None:
     assert chart_renderer.__all__ == [
         "DEFAULT_STOPWORDS_PATH",
         "PyechartsWordCloudGenerator",
+        "SentimentAnalyzer",
+        "SentimentPieChartRenderer",
         "WordCloudGenerator",
     ]
     assert not hasattr(chart_renderer, "generate_wordcloud_html")
@@ -269,3 +274,131 @@ def test_protocol_can_be_used_for_injection(empty_stopwords: Path) -> None:
 
     html = render(PyechartsWordCloudGenerator(stopwords_path=empty_stopwords))
     assert html.startswith("<!DOCTYPE html>")
+
+
+def _fake_snownlp(monkeypatch: pytest.MonkeyPatch, scores: dict[str, float]) -> None:
+    class FakeSnowNLP:
+        def __init__(self, text: str) -> None:
+            self._text = text
+
+        @property
+        def sentiments(self) -> float:
+            return scores[self._text]
+
+    monkeypatch.setattr(sentiment_module, "_load_snownlp", lambda: FakeSnowNLP)
+
+
+def test_sentiment_public_exports_and_signatures() -> None:
+    assert "SentimentAnalyzer" in chart_renderer.__all__
+    assert "SentimentPieChartRenderer" in chart_renderer.__all__
+    init_params = inspect.signature(SentimentPieChartRenderer.__init__).parameters
+    assert list(init_params) == ["self"]
+    params = inspect.signature(SentimentPieChartRenderer.generate).parameters
+    assert list(params) == ["self", "texts", "title"]
+    assert params["title"].kind is inspect.Parameter.KEYWORD_ONLY
+    assert params["title"].default == "弹幕情感分析"
+    protocol_params = inspect.signature(SentimentAnalyzer.generate).parameters
+    assert list(protocol_params) == ["self", "texts", "title"]
+    assert protocol_params["title"].kind is inspect.Parameter.KEYWORD_ONLY
+    assert protocol_params["title"].default == "弹幕情感分析"
+
+
+def test_sentiment_classification_thresholds_and_fixed_categories(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scores = {
+        "positive": 0.61,
+        "negative": 0.39,
+        "neutral_high": 0.6,
+        "neutral_low": 0.4,
+        "neutral_mid": 0.5,
+    }
+    _fake_snownlp(monkeypatch, scores)
+    renderer = SentimentPieChartRenderer()
+    html = renderer.generate(list(scores))
+    option = _extract_option(html)
+    series = option["series"][0]
+    assert series["type"] == "pie"
+    assert series["data"] == [
+        {"name": "正面", "value": 1},
+        {"name": "中性", "value": 3},
+        {"name": "负面", "value": 1},
+    ]
+    assert series["label"]["formatter"] == "{b}: {c} ({d}%)"
+    assert option["title"][0]["text"] == "弹幕情感分析"
+    assert option["legend"][0]["data"] == ["正面", "中性", "负面"]
+
+
+def test_sentiment_empty_input_and_type_validation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fake_snownlp(monkeypatch, {"ok": 0.5})
+    renderer = SentimentPieChartRenderer()
+    with pytest.raises(ValueError):
+        renderer.generate([])
+    for bad_texts in ("single string", b"bytes", bytearray(b"bytes")):
+        with pytest.raises(TypeError):
+            renderer.generate(bad_texts)  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        renderer.generate(["ok", 123])  # type: ignore[list-item]
+    with pytest.raises(TypeError):
+        renderer.generate(["ok"], title=123)  # type: ignore[arg-type]
+
+
+def test_sentiment_empty_string_is_counted_as_neutral(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeSnowNLP:
+        def __init__(self, text: str) -> None:
+            self._text = text
+
+        @property
+        def sentiments(self) -> float:
+            if self._text == "":
+                raise ZeroDivisionError("division by zero")
+            return 0.5
+
+    monkeypatch.setattr(sentiment_module, "_load_snownlp", lambda: FakeSnowNLP)
+    html = SentimentPieChartRenderer().generate(["", "   "])
+    option = _extract_option(html)
+    assert option["series"][0]["data"] == [
+        {"name": "正面", "value": 0},
+        {"name": "中性", "value": 2},
+        {"name": "负面", "value": 0},
+    ]
+
+
+def test_sentiment_html_structure_and_escaping(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fake_snownlp(monkeypatch, {"ok": 0.8})
+    renderer = SentimentPieChartRenderer()
+    malicious = "</script><script>alert(1)</script>&<>"
+    html = renderer.generate(["ok"], title=malicious)
+    assert html.startswith("<!DOCTYPE html>")
+    assert html.endswith("</html>\n")
+    assert "echarts.init" in html
+    assert "chart.setOption(option)" in html
+    assert re.findall(r'<script[^>]*\bsrc="([^"]+)"', html) == [
+        ECHARTS_JS_URL,
+    ]
+    assert malicious not in html
+    assert "<script>alert(1)</script>" not in html
+    assert _extract_option(html)["title"][0]["text"] == malicious
+
+
+def test_sentiment_protocol_can_be_used_for_injection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fake_snownlp(monkeypatch, {"ok": 0.8})
+
+    def render(renderer: SentimentAnalyzer) -> str:
+        return renderer.generate(["ok"])
+
+    html = render(SentimentPieChartRenderer())
+    assert html.startswith("<!DOCTYPE html>")
+
+
+def test_snownlp_is_declared_in_requirements() -> None:
+    requirements = Path(__file__).resolve().parents[1] / "requirements.txt"
+    assert "snownlp>=0.12.3" in requirements.read_text(encoding="utf-8")

@@ -5,5 +5,8 @@ beautifulsoup4>=4.12
 jieba>=0.42.1
 pyecharts>=2.1
 
+# 情感分析模块
+snownlp>=0.12.3
+
 # 测试
 pytest>=8
